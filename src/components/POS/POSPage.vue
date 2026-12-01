@@ -120,6 +120,14 @@
   <button
     v-if="turnoActual"
     class="drawer__btn drawer__btn--gastos"
+    @click="menuAbierto = false; modalCobros = true"
+  >
+    Cobros del turno
+    <span v-if="cobrosTurno.cobros.length" class="drawer__btn-contador">{{ cobrosTurno.cobros.length }}</span>
+  </button>
+  <button
+    v-if="turnoActual"
+    class="drawer__btn drawer__btn--gastos"
     @click="abrirGastos"
   >
     Gastos del turno
@@ -275,13 +283,19 @@
             <span>Saldo por cobrar</span><strong>Q{{ saldoPendiente }}</strong>
           </div>
 
-          <div class="resumen__acciones">
+          <div class="resumen__acciones" :class="{ 'resumen__acciones--domicilio': usaDomicilio }">
             <button class="btn btn--guardar" :disabled="!orden.length || guardando" @click="pedirNombre('guardar')">
               {{ guardando ? 'Guardando...' : (pedidoEditando ? 'Actualizar' : 'Guardar') }}
             </button>
             <button class="btn btn--comer" :disabled="!orden.length || guardando" @click="pedirNombre('local')">
               Comer acá
             </button>
+            <button
+              v-if="usaDomicilio"
+              class="btn btn--domicilio"
+              :disabled="!orden.length || guardando"
+              @click="pedirNombre('domicilio')"
+            >Domicilio</button>
             <button class="btn btn--cobrar" :disabled="!orden.length || guardando" @click="pedirNombre('cobrar')">
               {{ pedidoEditando?.pagado && saldoPendiente > 0 ? `Cobrar Q${saldoPendiente}` : 'Cobrar' }}
             </button>
@@ -325,12 +339,23 @@
             <p class="pedido__meta">
               {{ pedido.sucursal || 'Mostrador' }}
               <span class="pedido__meta-sep">·</span>
-              {{ pedido.tipoOrden === 'local' ? 'Comer acá' : 'Para llevar' }}
+              {{ textoTipo(pedido.tipoOrden) }}
               <template v-if="pedido.origen !== 'pos'">
                 <span class="pedido__meta-sep">·</span>
                 <span class="pedido__web">Web</span>
               </template>
             </p>
+
+            <!-- A domicilio: a dónde va y a quién llamar -->
+            <div v-if="pedido.tipoOrden === 'domicilio' && pedido.domicilio" class="pedido__domicilio">
+              <span class="pedido__domicilio-dir">{{ pedido.domicilio.direccion }}</span>
+              <a
+                v-if="pedido.domicilio.telefono"
+                class="pedido__domicilio-tel"
+                :href="`tel:${pedido.domicilio.telefono}`"
+                @click.stop
+              >Tel. {{ pedido.domicilio.telefono }}</a>
+            </div>
 
             <p v-if="pedido.comentario" class="pedido__comentario">
               <span class="pedido__comentario-label">Nota</span>{{ pedido.comentario }}
@@ -432,13 +457,76 @@
 
     <!-- ── MODAL NOMBRE DEL PEDIDO ── -->
    <div v-if="modalNombre" class="cobro-overlay cobro-overlay--top" @click.self="cerrarModalNombre">
-  <div class="nombre-modal">
+  <div class="nombre-modal" :class="{ 'nombre-modal--domicilio': accionPendiente === 'domicilio' }">
     <div class="nombre-modal__head">
-      <h2>Nombre del pedido</h2>
+      <div class="nombre-modal__titulos">
+        <h2>{{ accionPendiente === 'domicilio' ? 'Pedido a domicilio' : 'Nombre del pedido' }}</h2>
+        <p v-if="accionPendiente === 'domicilio'" class="nombre-modal__sub">Se cobra cuando el repartidor regresa.</p>
+      </div>
       <button class="nombre-modal__x" @click="cerrarModalNombre">✕</button>
     </div>
 
-    <div class="nombre-modal__cuerpo">
+    <!-- A domicilio: cliente, teléfono y dirección -->
+    <div v-if="accionPendiente === 'domicilio'" class="dom-form">
+      <div class="dom-form__fila">
+        <label class="dom-campo">
+          <span class="dom-campo__label">Cliente</span>
+          <span class="dom-campo__control">
+            <svg class="dom-campo__icono" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8" r="3.6" /><path d="M4.8 20c.9-3.6 3.8-5.6 7.2-5.6s6.3 2 7.2 5.6" />
+            </svg>
+            <input
+              v-model="nombrePedido"
+              class="dom-campo__input"
+              type="text"
+              maxlength="30"
+              :placeholder="nombreSugerido"
+              enterkeyhint="next"
+            />
+          </span>
+        </label>
+        <label class="dom-campo">
+          <span class="dom-campo__label">Teléfono</span>
+          <span class="dom-campo__control">
+            <svg class="dom-campo__icono" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6.6 3.5h2.6l1.4 4.2-1.9 1.3a12 12 0 0 0 6.3 6.3l1.3-1.9 4.2 1.4v2.6a2 2 0 0 1-2.2 2A16.6 16.6 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z" />
+            </svg>
+            <input
+              v-model="domicilioTelefono"
+              class="dom-campo__input"
+              type="tel"
+              inputmode="tel"
+              maxlength="20"
+              placeholder="5555 1234"
+            />
+          </span>
+        </label>
+      </div>
+
+      <label class="dom-campo" :class="{ 'dom-campo--error': errorDomicilio }">
+        <span class="dom-campo__label">
+          Dirección de entrega
+          <span class="dom-campo__requerido">Obligatoria</span>
+        </span>
+        <span class="dom-campo__control dom-campo__control--area">
+          <svg class="dom-campo__icono" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.4" />
+          </svg>
+          <textarea
+            v-model="domicilioDireccion"
+            class="dom-campo__input dom-campo__area"
+            rows="3"
+            maxlength="160"
+            placeholder="Barrio, calle y número"
+            @input="errorDomicilio = ''"
+          ></textarea>
+        </span>
+        <span v-if="errorDomicilio" class="dom-campo__error">{{ errorDomicilio }}</span>
+        <span v-else class="dom-campo__ayuda">Agrega una referencia: color de la casa, un negocio o punto conocido.</span>
+      </label>
+    </div>
+
+    <div v-else class="nombre-modal__cuerpo">
       <input
         ref="inputNombre"
         v-model="nombrePedido"
@@ -457,7 +545,9 @@
       </div>
     </div>
 
-    <button class="nombre-modal__ok" :disabled="guardando" @click="confirmarNombre">Continuar</button>
+    <button class="nombre-modal__ok" :disabled="guardando" @click="confirmarNombre">
+      {{ accionPendiente === 'domicilio' ? 'Guardar pedido a domicilio' : 'Continuar' }}
+    </button>
   </div>
 </div>
 
@@ -682,18 +772,22 @@
         </p>
         <div class="dividir__col-head">
           <span class="dividir__label">Por cobrar</span>
-          <div class="dividir__acciones-mini">
+          <div v-if="!dividirPorMonto" class="dividir__acciones-mini">
             <button v-if="itemsDisponibles.length" class="dividir__mini" @click="seleccionarTodos">Seleccionar todo</button>
             <button v-if="itemsSeleccionados.size" class="dividir__mini" @click="limpiarSeleccion">Quitar selección</button>
           </div>
         </div>
 
-        <div class="dividir__items">
+        <p v-if="dividirPorMonto" class="dividir__nota-monto">
+          Cobrando por monto: no hace falta elegir productos.
+        </p>
+        <div class="dividir__items" :class="{ 'dividir__items--bloqueado': dividirPorMonto }">
           <button
             v-for="item in itemsDisponibles"
             :key="item.uid"
             class="item-div"
             :class="{ 'item-div--sel': itemsSeleccionados.has(item.uid) }"
+            :disabled="dividirPorMonto"
             @click="toggleItem(item.uid)"
           >
             <span class="item-div__check">
@@ -712,9 +806,52 @@
       <!-- Columna cobro -->
       <div class="dividir__col dividir__col--cobro">
 
+        <!-- Cómo se divide: eligiendo productos o por una cantidad -->
+        <div class="segmento segmento--modo" role="radiogroup" aria-label="Cómo dividir">
+          <button
+            class="segmento__opcion" :class="{ 'segmento__opcion--activa': !dividirPorMonto }"
+            role="radio" :aria-checked="!dividirPorMonto" @click="cambiarModoDividir(false)"
+          ><span class="segmento__texto">Por productos</span></button>
+          <button
+            class="segmento__opcion" :class="{ 'segmento__opcion--activa': dividirPorMonto }"
+            role="radio" :aria-checked="dividirPorMonto" @click="cambiarModoDividir(true)"
+          ><span class="segmento__texto">Por monto</span></button>
+        </div>
+
         <div class="dividir__monto">
           <span class="dividir__monto-label">Paga esta persona</span>
-          <span class="dividir__monto-valor">Q{{ totalSeleccionado }}</span>
+          <span v-if="!dividirPorMonto" class="dividir__monto-valor">Q{{ totalSeleccionado }}</span>
+          <template v-else>
+            <!-- Opciones rápidas: la mitad, un tercio o lo que falta -->
+            <div v-if="atajosMonto.length" class="monto-ops" :style="{ '--columnas': atajosMonto.length }">
+              <button
+                v-for="a in atajosMonto" :key="a.id"
+                class="monto-op" :class="{ 'monto-op--activa': atajoMonto === a.id }"
+                @click="atajoMonto = a.id; montoLibre = null"
+              >
+                <span class="monto-op__titulo">{{ a.texto }}</span>
+                <span class="monto-op__valor">Q{{ dinero(a.monto) }}</span>
+              </button>
+            </div>
+            <div class="monto-otro">
+              <span class="monto-otro__label">Otro monto</span>
+              <div class="campo-monto campo-monto--compacto">
+                <span class="campo-monto__prefijo">Q</span>
+                <input
+                  v-model.number="montoLibre"
+                  type="number"
+                  inputmode="decimal"
+                  step="0.01"
+                  class="campo-monto__input"
+                  placeholder="0.00"
+                  @input="atajoMonto = null"
+                />
+              </div>
+            </div>
+            <p v-if="montoParcialActual > faltaPorCobrar + 0.001" class="dividir__error-monto">
+              Solo falta cobrar Q{{ dinero(faltaPorCobrar) }}.
+            </p>
+          </template>
         </div>
 
         <div class="segmento" role="radiogroup" aria-label="Método de pago">
@@ -747,7 +884,7 @@
           </button>
         </div>
 
-        <div v-if="metodoPago === 'efectivo' && totalSeleccionado > 0" class="dividir__efectivo">
+        <div v-if="metodoPago === 'efectivo' && montoParcialActual > 0" class="dividir__efectivo">
           <div class="campo-monto campo-monto--compacto">
             <span class="campo-monto__prefijo">Q</span>
             <input
@@ -766,13 +903,13 @@
               :class="{ 'sug-btn--activa': efectivoParcial === s }"
               @click="efectivoParcial = s"
             >
-              <span class="sug-btn__monto">Q{{ s }}</span>
-              <span v-if="s === totalSeleccionado" class="sug-btn__etiqueta">Exacto</span>
+              <span class="sug-btn__monto">Q{{ dinero(s) }}</span>
+              <span v-if="s === montoParcialActual" class="sug-btn__etiqueta">Exacto</span>
             </button>
           </div>
-          <div v-if="efectivoParcial >= totalSeleccionado" class="resultado resultado--cambio">
+          <div v-if="efectivoParcial >= montoParcialActual" class="resultado resultado--cambio">
             <span class="resultado__label">Cambio</span>
-            <span class="resultado__valor">Q{{ efectivoParcial - totalSeleccionado }}</span>
+            <span class="resultado__valor">Q{{ dinero(efectivoParcial - montoParcialActual) }}</span>
           </div>
         </div>
 
@@ -781,7 +918,9 @@
           :disabled="!puedeCobrarParcial"
           @click="cobrarParcial"
         >
-          {{ totalSeleccionado > 0 ? `Registrar pago · Q${totalSeleccionado}` : 'Selecciona productos' }}
+          {{ montoParcialActual > 0
+            ? `Registrar pago · Q${dinero(montoParcialActual)}`
+            : (dividirPorMonto ? 'Escribe el monto' : 'Selecciona productos') }}
         </button>
 
         <!-- Pagos registrados -->
@@ -791,10 +930,10 @@
             <span class="pago-row__num">{{ i + 1 }}</span>
             <div class="pago-row__info">
               <span class="pago-row__monto">
-                Q{{ p.monto }}
+                Q{{ dinero(p.monto) }}
                 <span class="pago-row__metodo">{{ p.metodo === 'efectivo' ? 'Efectivo' : 'Tarjeta' }}</span>
               </span>
-              <span class="pago-row__items">{{ p.items.join(', ') }}</span>
+              <span class="pago-row__items">{{ p.items.length ? p.items.join(', ') : 'Pago por monto' }}</span>
             </div>
             <button class="pago-row__x" aria-label="Quitar pago" @click="quitarPago(i)">✕</button>
           </div>
@@ -807,10 +946,10 @@
       <div class="dividir__progreso">
         <div class="dividir__progreso-textos">
           <span class="dividir__cobrado">
-            Cobrado Q{{ totalCobradoParcial }}
-            <span class="dividir__de">de Q{{ montoACobrar }}</span>
+            Cobrado Q{{ dinero(totalCobradoParcial) }}
+            <span class="dividir__de">de Q{{ dinero(montoACobrar) }}</span>
           </span>
-          <span v-if="faltaPorCobrar > 0" class="dividir__falta">Falta Q{{ faltaPorCobrar }}</span>
+          <span v-if="faltaPorCobrar > 0" class="dividir__falta">Falta Q{{ dinero(faltaPorCobrar) }}</span>
           <span v-else class="dividir__ok">Cuenta completa</span>
         </div>
         <div class="dividir__barra">
@@ -889,6 +1028,64 @@
         <button class="aviso-error__x" @click="avisoError = ''">✕</button>
       </div>
     </Transition>
+
+<!-- ── MODAL COBROS DEL TURNO ── -->
+<!-- Para revisar la caja: cada cobro, los que parecen repetidos y los
+     pedidos cancelados que se habían cobrado -->
+<div v-if="modalCobros" class="cobro-overlay cobro-overlay--top" @click.self="modalCobros = false">
+  <div class="gastos">
+    <div class="gastos__head">
+      <div>
+        <h2 class="gastos__titulo">Cobros del turno</h2>
+        <p class="gastos__sub">Si la caja no cuadra, revisa aquí cobro por cobro.</p>
+      </div>
+      <button class="cobro__cerrar" aria-label="Cerrar" @click="modalCobros = false">✕</button>
+    </div>
+
+    <div class="cobros-totales">
+      <div class="cobros-total">
+        <span class="cobros-total__label">Efectivo</span>
+        <span class="cobros-total__valor">Q{{ redondear(cobrosTurno.totalEfectivo) }}</span>
+      </div>
+      <div class="cobros-total">
+        <span class="cobros-total__label">Tarjeta</span>
+        <span class="cobros-total__valor">Q{{ redondear(cobrosTurno.totalTarjeta) }}</span>
+      </div>
+    </div>
+
+    <p v-if="cobrosTurno.cobros.some(c => c.posibleRepetido)" class="cobros-alerta">
+      Hay cobros que parecen repetidos (mismos productos y total, con poco tiempo de diferencia). Revísalos.
+    </p>
+
+    <ul v-if="cobrosTurno.cobros.length" class="cobros-lista">
+      <li v-for="c in [...cobrosTurno.cobros].reverse()" :key="c.id" class="cobros-fila" :class="{ 'cobros-fila--repetido': c.posibleRepetido }">
+        <div class="cobros-fila__textos">
+          <span class="cobros-fila__cliente">
+            {{ c.numero ? `#${String(c.numero).padStart(3, '0')} · ` : '' }}{{ c.cliente }}
+            <span v-if="c.posibleRepetido" class="cobros-fila__etiqueta">¿Repetido?</span>
+          </span>
+          <span class="cobros-fila__hora">{{ c.fecha ? c.fecha.toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' }) : '' }}</span>
+        </div>
+        <div class="cobros-fila__montos">
+          <span v-if="c.efectivo" class="cobros-fila__monto">Q{{ redondear(c.efectivo) }} <span class="cobros-fila__metodo">efectivo</span></span>
+          <span v-if="c.tarjeta" class="cobros-fila__monto">Q{{ redondear(c.tarjeta) }} <span class="cobros-fila__metodo">tarjeta</span></span>
+        </div>
+      </li>
+    </ul>
+    <p v-else class="gastos__vacio">Todavía no hay cobros en este turno.</p>
+
+    <template v-if="cobrosTurno.canceladosConPago.length">
+      <span class="cobro__label">Cancelados que se habían cobrado</span>
+      <p class="cobros-nota">No cuentan en la caja. Si no se devolvió el dinero, eso explica un sobrante.</p>
+      <ul class="cobros-lista">
+        <li v-for="c in cobrosTurno.canceladosConPago" :key="c.id" class="cobros-fila cobros-fila--cancelado">
+          <span class="cobros-fila__cliente">{{ c.numero ? `#${String(c.numero).padStart(3, '0')} · ` : '' }}{{ c.cliente }}</span>
+          <span class="cobros-fila__monto">Q{{ redondear(c.efectivo + c.tarjeta) }}</span>
+        </li>
+      </ul>
+    </template>
+  </div>
+</div>
 
 <!-- ── MODAL GASTOS DEL TURNO ── -->
 <div v-if="modalGastos" class="cobro-overlay cobro-overlay--top" @click.self="modalGastos = false">
@@ -1105,6 +1302,8 @@ import { useExtras } from '../../composables/useExtras.js'
 import { useCatalogoPos } from '../../composables/useCatalogoPos.js'
 import { idCatalogo } from '../../utils/catalogoInicial.js'
 import { resumenDeTurno } from '../../utils/resumenTurno.js'
+import { sugerenciasEfectivo, redondear } from '../../utils/efectivo.js'
+import { cobrosDelTurno, cobrosParaGuardar } from '../../utils/cobrosTurno.js'
 import GestionExtras from '../admin/GestionExtras.vue'
 import GestionProductos from '../admin/GestionProductos.vue'
 import GestionNegocio from '../admin/GestionNegocio.vue'
@@ -1142,7 +1341,7 @@ const turnoActual = ref(null)
 // Dónde se lee y escribe (colSucursal/docSucursal) y qué puede hacer
 // esta persona (según su rol). Ver composables/useNegocio.js
 const {
-  negocio, negocioId, sucursalId, sucursalActual, sucursales, usaCocina,
+  negocio, negocioId, sucursalId, sucursalActual, sucursales, usaCocina, usaDomicilio,
   esDueno, puedeGestionar, elegirSucursal, colSucursal, docSucursal
 } = useNegocio()
 const modalNegocio = ref(false)
@@ -1185,6 +1384,10 @@ pedidos.value.find(p => p.id === pedidoEditandoId.value) || null
 const modalNombre = ref(false)
 const nombrePedido = ref('')
 const accionPendiente = ref(null)
+// Pedido a domicilio: teléfono y dirección del cliente
+const domicilioTelefono = ref('')
+const domicilioDireccion = ref('')
+const errorDomicilio = ref('')
 const inputNombre = ref(null)
 const nombreSugerido = ref('')   // "Orden #005", se muestra en gris en el campo
 const nombreParaCobro = ref('')
@@ -1252,6 +1455,11 @@ const modoDividir = ref(false)
 const itemsSeleccionados = ref(new Set())
 const itemsPagados = ref(new Set())
 const pagosRealizados = ref([])
+// "Por monto": cada quien paga una cantidad (ej. la mitad en efectivo y la
+// mitad con tarjeta) sin elegir productos
+const dividirPorMonto = ref(false)
+const montoLibre = ref(null)     // lo que se escribe en "Otro monto"
+const atajoMonto = ref(null)     // o una opción rápida: 'mitad' | 'tercio' | 'falta'
 const efectivoParcial = ref(null)
 
 
@@ -1285,6 +1493,17 @@ const contadorActivos = computed(() =>
   ).length
 )
 
+const contadorDomicilio = computed(() =>
+  pedidos.value.filter(p =>
+    esVisibleEnCurso(p) && enProceso.includes(p.estado) && p.tipoOrden === 'domicilio'
+  ).length
+)
+
+// Texto del tipo de pedido en tickets y cocina
+function textoTipo(tipo) {
+  return { local: 'Comer acá', domicilio: 'A domicilio' }[tipo] || 'Para llevar'
+}
+
 const contadorLocal = computed(() =>
   pedidos.value.filter(p =>
     esVisibleEnCurso(p) && enProceso.includes(p.estado) && p.tipoOrden === 'local'
@@ -1295,6 +1514,10 @@ const tabs = computed(() => [
   { id: 'pos',        label: 'POS',        contador: 0 },
   { id: 'activos',    label: 'Activos',    contador: contadorActivos.value },
   { id: 'local',      label: 'Comer acá',  contador: contadorLocal.value },
+  // Solo en sucursales con pedidos a domicilio (Sucursales y usuarios)
+  ...(usaDomicilio.value
+    ? [{ id: 'domicilio', label: 'A domicilio', contador: contadorDomicilio.value }]
+    : []),
   { id: 'entregados', label: 'Entregados', contador: 0 },
   { id: 'cancelados', label: 'Cancelados', contador: 0 },
 ])
@@ -1340,6 +1563,11 @@ const pedidosVista = computed(() => {
   if (tabActivo.value === 'local')
     return enCurso
       .filter(p => enProceso.includes(p.estado) && p.tipoOrden === 'local')
+      .sort(porFechaAscendente)
+  // Los de domicilio también siguen apareciendo en Activos
+  if (tabActivo.value === 'domicilio')
+    return enCurso
+      .filter(p => enProceso.includes(p.estado) && p.tipoOrden === 'domicilio')
       .sort(porFechaAscendente)
   if (tabActivo.value === 'entregados')
     return delTurno.filter(p => p.estado === 'entregado')
@@ -1530,6 +1758,8 @@ async function pedirNombre(accion) {
       conCandado(() => persistirPedido('guardado', tipo, nombre))
     } else if (accion === 'local') {
       conCandado(() => persistirPedido('guardado', 'local', nombre))
+    } else if (accion === 'domicilio') {
+      conCandado(() => persistirPedido('guardado', 'domicilio', nombre))
     } else if (accion === 'cobrar') {
       abrirCobro(nombre)
     }
@@ -1544,6 +1774,9 @@ async function pedirNombre(accion) {
   // el campo (antes tapaba media pantalla aunque no fuera a escribir).
   nombreSugerido.value = nombrePorDefecto()
   nombrePedido.value = ''
+  domicilioTelefono.value = ''
+  domicilioDireccion.value = ''
+  errorDomicilio.value = ''
   modalNombre.value = true
 
   document.body.style.overflow = 'hidden'
@@ -1563,6 +1796,11 @@ function cerrarModalNombre() {
 
 function confirmarNombre() {
   if (guardando.value) return
+  // A domicilio: sin dirección no se puede entregar
+  if (accionPendiente.value === 'domicilio' && !domicilioDireccion.value.trim()) {
+    errorDomicilio.value = 'Escribe la dirección de entrega.'
+    return
+  }
   modalNombre.value = false
   liberarScrollModalNombre()
   inputNombre.value?.blur() // por si el teclado quedó abierto
@@ -1572,13 +1810,20 @@ function confirmarNombre() {
     conCandado(() => persistirPedido('guardado', 'llevar', nombre))
   } else if (accionPendiente.value === 'local') {
     conCandado(() => persistirPedido('guardado', 'local', nombre))
+  } else if (accionPendiente.value === 'domicilio') {
+    const domicilio = {
+      telefono: domicilioTelefono.value.trim(),
+      direccion: domicilioDireccion.value.trim()
+    }
+    conCandado(() => persistirPedido('guardado', 'domicilio', nombre, null, { domicilio }))
   } else if (accionPendiente.value === 'cobrar') {
     abrirCobro(nombre)
   }
 }
 
 // ── Guardar / actualizar ──
-async function persistirPedido(estado, tipoOrden, nombre, datosPago = null) {
+// extra: campos adicionales del pedido (ej. { domicilio: { telefono, direccion } })
+async function persistirPedido(estado, tipoOrden, nombre, datosPago = null, extra = {}) {
   if (!orden.value.length) return
 
   const productos = orden.value.map(i => ({
@@ -1658,6 +1903,7 @@ async function persistirPedido(estado, tipoOrden, nombre, datosPago = null) {
     // Sin await: Firestore aplica el cambio en esta tablet al instante y
     // lo manda al servidor por detrás (si no hay internet, lo deja en cola).
     vigilarEscritura(updateDoc(refPedidoEditado, {
+      ...extra,
       cliente: nombre,
       tipoOrden: tipoOrden || pedidoEditando.value.tipoOrden,
       turnoId: turnoActual.value?.id || pedidoEditando.value.turnoId || null,
@@ -1703,6 +1949,7 @@ totalTarjeta: datosPago
     const numeroPedido = tomarNumeroPedido()
     const refNuevo = doc(colSucursal('pedidos'))
     vigilarEscritura(setDoc(refNuevo, {
+      ...extra,
       cliente: nombre,
       numero: numeroPedido,
       turnoId: turnoActual.value?.id || null,
@@ -1875,12 +2122,47 @@ const totalSeleccionado = computed(() =>
 
 // Cuánto se ha cobrado en esta sesión de división
 const totalCobradoParcial = computed(() =>
-  pagosRealizados.value.reduce((s, p) => s + p.monto, 0)
+  redondear(pagosRealizados.value.reduce((s, p) => s + p.monto, 0))
 )
+
+// Lo que paga esta persona: lo de los productos elegidos, o el monto escrito
+const montoParcialActual = computed(() => {
+  if (!dividirPorMonto.value) return totalSeleccionado.value
+  if (atajoMonto.value) return atajosMonto.value.find(a => a.id === atajoMonto.value)?.monto || 0
+  return redondear(montoLibre.value)
+})
+
+// Atajos del modo "Por monto"
+const atajosMonto = computed(() => {
+  const falta = faltaPorCobrar.value
+  if (falta <= 0) return []
+  const total = montoACobrar.value
+  return [
+    { id: 'mitad', texto: 'Mitad', monto: redondear(total / 2) },
+    { id: 'tercio', texto: 'Un tercio', monto: redondear(total / 3) },
+    { id: 'falta', texto: 'Resto', monto: redondear(falta) }
+  ].filter(a => a.monto > 0 && a.monto <= falta + 0.001 &&
+    // Si da lo mismo que "Lo que falta", queda solo ese
+    (a.id === 'falta' || a.monto !== redondear(falta)))
+})
+
+// Montos con centavos siempre con dos decimales: 16.5 → "16.50"
+function dinero(monto) {
+  const m = redondear(monto)
+  return Number.isInteger(m) ? String(m) : m.toFixed(2)
+}
+
+function cambiarModoDividir(porMonto) {
+  dividirPorMonto.value = porMonto
+  itemsSeleccionados.value = new Set()
+  montoLibre.value = null
+  atajoMonto.value = null
+  efectivoParcial.value = null
+}
 
 // Cuánto falta
 const faltaPorCobrar = computed(() =>
-  Math.max(0, montoACobrar.value - totalCobradoParcial.value)
+  Math.max(0, redondear(montoACobrar.value - totalCobradoParcial.value))
 )
 
 // Para la barra de progreso de "Dividir cuenta"
@@ -1891,14 +2173,7 @@ const porcentajeCobrado = computed(() =>
 )
 
 // Sugerencias para el pago parcial
-const sugerenciasParcial = computed(() => {
-  const m = totalSeleccionado.value
-  if (m <= 0) return []
-  const redondeo = Math.ceil(m / 5) * 5
-  const base = [20, 50, 100, 200]
-  const set = new Set([m, redondeo, ...base.filter(v => v >= m)])
-  return [...set].filter(v => v >= m).sort((a, b) => a - b).slice(0, 4)
-})
+const sugerenciasParcial = computed(() => sugerenciasEfectivo(montoParcialActual.value))
 
 // El efectivo recibido es opcional: si el cajero no escribe nada (ya hizo
 // la cuenta mental), se toma como pago exacto, sin cambio. Si sí escribe
@@ -1909,18 +2184,15 @@ function sinMontoRecibido(v) {
 }
 
 const puedeCobrarParcial = computed(() => {
-  if (totalSeleccionado.value <= 0) return false
+  const m = montoParcialActual.value
+  if (m <= 0) return false
+  if (dividirPorMonto.value && m > faltaPorCobrar.value + 0.001) return false
   if (metodoPago.value === 'tarjeta') return true
-  return sinMontoRecibido(efectivoParcial.value) || efectivoParcial.value >= totalSeleccionado.value
+  return sinMontoRecibido(efectivoParcial.value) || efectivoParcial.value >= m
 })
 
-const sugerencias = computed(() => {
-  const m = montoACobrar.value
-  const redondeo = Math.ceil(m / 5) * 5
-  const base = [20, 50, 100, 200]
-  const set = new Set([m, redondeo, ...base.filter(v => v >= m)])
-  return [...set].filter(v => v >= m).sort((a, b) => a - b).slice(0, 4)
-})
+// Con qué billetes probablemente paga el cliente (ver utils/efectivo.js)
+const sugerencias = computed(() => sugerenciasEfectivo(montoACobrar.value))
 
 const puedeConfirmar = computed(() =>
   metodoPago.value === 'tarjeta' ||
@@ -2008,6 +2280,9 @@ function abrirDividir() {
   pagosRealizados.value = []
   efectivoParcial.value = null
   metodoPago.value = 'efectivo'
+  dividirPorMonto.value = false
+  montoLibre.value = null
+  atajoMonto.value = null
 
   // Lo que ya se pagó antes (otro cobro o pagos divididos anteriores)
   // no vuelve a aparecer en "Por cobrar"
@@ -2040,23 +2315,26 @@ function limpiarSeleccion() {
 function cobrarParcial() {
   // Nunca cobrar más de lo que falta (protege contra productos que ya
   // se habían pagado antes y aparecen otra vez)
-  if (totalSeleccionado.value > faltaPorCobrar.value) {
-    mostrarAviso(`Lo seleccionado (Q${totalSeleccionado.value}) es más de lo que falta por cobrar (Q${faltaPorCobrar.value}). Revisa los productos.`)
+  const monto = montoParcialActual.value
+  if (monto > faltaPorCobrar.value + 0.001) {
+    mostrarAviso(`Q${monto} es más de lo que falta por cobrar (Q${faltaPorCobrar.value}). Revisa el monto o los productos.`)
     return
   }
-  const seleccionados = itemsDivididos.value
-    .filter(i => itemsSeleccionados.value.has(i.uid))
+  // Por monto no se eligen productos
+  const seleccionados = dividirPorMonto.value
+    ? []
+    : itemsDivididos.value.filter(i => itemsSeleccionados.value.has(i.uid))
   // Campo vacío = pagó exacto
   const recibidoParcial = sinMontoRecibido(efectivoParcial.value)
-    ? totalSeleccionado.value
+    ? monto
     : Number(efectivoParcial.value)
 
   pagosRealizados.value.push({
-    monto: totalSeleccionado.value,
+    monto,
     metodo: metodoPago.value,
     recibido: metodoPago.value === 'efectivo' ? recibidoParcial : null,
     cambio: metodoPago.value === 'efectivo'
-      ? recibidoParcial - totalSeleccionado.value
+      ? redondear(recibidoParcial - monto)
       : null,
     items: seleccionados.map(i => i.nombre),
     uids: seleccionados.map(i => i.uid),   // solo en pantalla, no se guarda
@@ -2070,6 +2348,8 @@ function cobrarParcial() {
 
   // Limpia la selección para el siguiente cliente
   itemsSeleccionados.value = new Set()
+  montoLibre.value = null
+  atajoMonto.value = null
   efectivoParcial.value = null
   metodoPago.value = 'efectivo'
 }
@@ -2199,6 +2479,10 @@ const totalTarjeta = computed(() =>
 )
 
 // ── Pedidos del turno actual ──
+// Para el modal "Cobros del turno" (incluye cancelados que se cobraron)
+const modalCobros = ref(false)
+const cobrosTurno = computed(() => cobrosDelTurno(pedidos.value.filter(esDelTurnoActual)))
+
 const pedidosTurno = computed(() =>
   pedidos.value.filter(p => esDelTurnoActual(p) && p.estado !== 'cancelado')
 )
@@ -2529,7 +2813,11 @@ function cerrarTurno() {
     diferencia: contado === null ? null : contado - efectivoEsperado.value,
     // Ventas por producto y por hora: los pedidos se borran a las 24 h,
     // esto queda para las gráficas del historial
-    resumen: resumenDeTurno(pedidosTurno.value, identificarLinea)
+    resumen: {
+      ...resumenDeTurno(pedidosTurno.value, identificarLinea),
+      // Cobro por cobro, para revisar después si la caja no cuadró
+      ...cobrosParaGuardar(pedidos.value.filter(esDelTurnoActual))
+    }
   }).catch(e => {
     console.error('Error al cerrar turno:', e)
     mostrarAviso('No se pudo cerrar el turno. Revisa la conexión e intenta otra vez.')
@@ -2967,6 +3255,9 @@ onUnmounted(() => {
 .btn--guardar:hover:not(:disabled) { background: #e4d5c0; }
 .btn--comer { background: #3d7a34; color: white; }
 .btn--comer:hover:not(:disabled) { background: #2d5a27; }
+.resumen__acciones--domicilio { grid-template-columns: 1fr 1fr 1fr; }
+.btn--domicilio { background: #2f7fc1; color: white; }
+.btn--domicilio:hover:not(:disabled) { background: #23679f; }
 .btn--cobrar { grid-column: 1 / -1; background: #e8621a; color: white; font-size: 18px; padding: 20px; }
 .btn--cobrar:hover:not(:disabled) { background: #c04e10; }
 
@@ -3040,6 +3331,12 @@ onUnmounted(() => {
   background: rgba(47,127,193,0.10); padding: 2px 7px; border-radius: 5px;
 }
 
+.pedido__domicilio {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 10px 12px; border-radius: 10px; background: #eef5fb;
+}
+.pedido__domicilio-dir { font-size: 14px; font-weight: 700; color: #1d4f7a; line-height: 1.35; }
+.pedido__domicilio-tel { font-size: 13.5px; font-weight: 800; color: #2f7fc1; text-decoration: none; }
 .pedido__comentario {
   margin: 0; font-size: 13px; font-weight: 500; color: #6b5444; line-height: 1.4;
   background: #faf6f1; border-radius: 10px; padding: 8px 10px;
@@ -3189,6 +3486,65 @@ onUnmounted(() => {
   font-weight: 800;
   margin: 0;
   color: #2c1a0e;
+}
+
+.nombre-modal__titulos { display: flex; flex-direction: column; gap: 2px; }
+.nombre-modal__sub { margin: 0; font-size: 13.5px; font-weight: 600; color: #8a7362; }
+
+/* Pedido a domicilio */
+.nombre-modal--domicilio {
+  max-width: 600px;
+  max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto;
+}
+/* Pantallas bajas (Sunmi): más compacto para que el botón se vea */
+@media (max-height: 600px) {
+  .nombre-modal--domicilio { padding: 14px 18px; }
+  .nombre-modal--domicilio .nombre-modal__head { margin-bottom: 10px; }
+  .dom-form { gap: 10px; margin-bottom: 12px; }
+  .dom-campo__control { min-height: 46px; }
+  .dom-campo__area { min-height: 44px; }
+  .dom-campo__ayuda { display: none; }
+  .nombre-modal--domicilio .nombre-modal__ok { padding: 14px; }
+  .monto-op { height: 46px; }
+}
+.dom-form { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
+.dom-form__fila { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dom-campo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dom-campo__label {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11.5px; font-weight: 800; color: #b3a394;
+  text-transform: uppercase; letter-spacing: 0.07em;
+}
+.dom-campo__requerido {
+  padding: 2px 8px; border-radius: 999px; background: #f4ede5; color: #8a7362;
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em;
+}
+.dom-campo__control {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 52px; padding: 0 14px; border-radius: 14px;
+  border: 1.5px solid #e6dacd; background: #faf6f1;
+  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+}
+.dom-campo__control:focus-within { border-color: #2f7fc1; background: #ffffff; box-shadow: 0 0 0 3px rgba(47,127,193,0.12); }
+.dom-campo__control--area { align-items: flex-start; padding-top: 14px; padding-bottom: 12px; }
+.dom-campo__icono {
+  width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: #b3a394;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.dom-campo__control:focus-within .dom-campo__icono { stroke: #2f7fc1; }
+.dom-campo__input {
+  flex: 1; min-width: 0; border: none; outline: none; background: transparent; padding: 0;
+  font-size: 17px; font-weight: 700; color: #2c1a0e;
+}
+.dom-campo__input::placeholder { color: #c9b8a8; font-weight: 600; }
+.dom-campo__area { resize: none; line-height: 1.4; min-height: 66px; }
+.dom-campo__ayuda { font-size: 12.5px; font-weight: 500; color: #a3948a; }
+.dom-campo__error { font-size: 12.5px; font-weight: 700; color: #b3261e; }
+.dom-campo--error .dom-campo__control { border-color: #d9736b; background: #fdf6f5; }
+.nombre-modal--domicilio .nombre-modal__ok { background: #2f7fc1; }
+.nombre-modal--domicilio .nombre-modal__ok:hover:not(:disabled) { background: #23679f; }
+@media (max-width: 560px) {
+  .dom-form__fila { grid-template-columns: 1fr; }
 }
 
 .nombre-modal__x {
@@ -3566,6 +3922,29 @@ onUnmounted(() => {
   .gastos__campos { grid-template-columns: 1fr; }
 }
 
+/* ── COBROS DEL TURNO ── */
+.cobros-totales { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cobros-total { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: #faf6f1; }
+.cobros-total__label { font-size: 11.5px; font-weight: 800; color: #b3a394; text-transform: uppercase; letter-spacing: 0.07em; }
+.cobros-total__valor { font-size: 22px; font-weight: 800; color: #2c1a0e; font-variant-numeric: tabular-nums; }
+.cobros-alerta { margin: 0; padding: 10px 12px; border-radius: 10px; background: #fdf3e1; font-size: 13px; font-weight: 600; color: #8a5a00; }
+.cobros-nota { margin: -8px 0 0; font-size: 12.5px; font-weight: 500; color: #8a7362; }
+.cobros-lista { list-style: none; margin: 0; padding: 0; max-height: 46vh; max-height: 46dvh; overflow-y: auto; }
+.cobros-fila {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 4px; border-bottom: 1px solid #f2ebe3;
+}
+.cobros-fila:last-child { border-bottom: none; }
+.cobros-fila--repetido { background: #fdf6e8; border-radius: 8px; padding: 10px 8px; }
+.cobros-fila--cancelado { opacity: 0.75; }
+.cobros-fila__textos { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cobros-fila__cliente { font-size: 14px; font-weight: 700; color: #2c1a0e; }
+.cobros-fila__etiqueta { margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #fbe9c6; color: #8a5a00; font-size: 11px; font-weight: 800; }
+.cobros-fila__hora { font-size: 12px; font-weight: 500; color: #a3948a; }
+.cobros-fila__montos { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
+.cobros-fila__monto { font-size: 14.5px; font-weight: 800; color: #2c1a0e; font-variant-numeric: tabular-nums; }
+.cobros-fila__metodo { font-size: 11.5px; font-weight: 600; color: #a3948a; }
+
 /* ── ALERTA PEDIDO NUEVO ── */
 .alerta-overlay {
   position: fixed; inset: 0; background: rgba(0,0,0,0.65);
@@ -3640,6 +4019,7 @@ onUnmounted(() => {
   .resumen__total strong { font-size: 22px; }
   .resumen__saldo { padding: 8px 14px; }
   .resumen__acciones { grid-template-columns: 1fr 1fr 1.3fr; padding: 8px; gap: 6px; }
+  .resumen__acciones--domicilio { grid-template-columns: 1fr 1fr 1fr 1.2fr; }
   .btn { padding: 14px 8px; font-size: 15px; }
   .btn--cobrar { grid-column: auto; padding: 14px 8px; font-size: 16px; }
   .editando-banner { padding: 8px 14px; }
@@ -3899,6 +4279,33 @@ onUnmounted(() => {
   display: flex; flex-direction: column; gap: 12px;
 }
 .dividir__col--cobro { background: #faf6f1; border-left: 1px solid #f2ebe3; }
+.dividir__nota-monto {
+  margin: 0; padding: 10px 12px; border-radius: 10px; background: #eef5fb;
+  font-size: 13px; font-weight: 600; color: #23679f;
+}
+.dividir__items--bloqueado { opacity: 0.45; }
+.segmento--modo { margin-bottom: -2px; }
+/* Por monto: control segmentado, igual que "Por productos / Por monto" */
+.monto-ops {
+  display: grid; grid-template-columns: repeat(var(--columnas, 3), minmax(0, 1fr));
+  gap: 4px; margin-top: 8px; padding: 4px; border-radius: 13px; background: #f4ede5;
+}
+.monto-op {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  height: 52px; padding: 0 6px; border: none; border-radius: 10px; cursor: pointer;
+  background: transparent; transition: background 0.12s, box-shadow 0.12s;
+}
+.monto-op--activa { background: #ffffff; box-shadow: 0 1px 3px rgba(44,26,14,0.14); }
+.monto-op__titulo { font-size: 11.5px; font-weight: 700; color: #a3948a; }
+.monto-op__valor { font-size: 16px; font-weight: 800; color: #6b5444; font-variant-numeric: tabular-nums; }
+.monto-op--activa .monto-op__titulo { color: #e8621a; }
+.monto-op--activa .monto-op__valor { color: #2c1a0e; }
+.monto-otro { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.monto-otro__label {
+  font-size: 11px; font-weight: 800; color: #b3a394;
+  text-transform: uppercase; letter-spacing: 0.07em;
+}
+.dividir__error-monto { margin: 6px 0 0; font-size: 12.5px; font-weight: 700; color: #b3261e; }
 .dividir__aviso {
   margin: 0; padding: 10px 12px; border-radius: 10px; background: #fdf3e1;
   font-size: 13px; font-weight: 600; line-height: 1.45; color: #8a5a00;

@@ -163,6 +163,46 @@
               <span class="turno__caja-estado">{{ t.caja.texto }}</span>
             </div>
 
+            <!-- Cobro por cobro (para revisar si la caja no cuadró) -->
+            <div v-if="t.resumen?.cobros?.length" class="turno__gastos">
+              <button class="turno__gastos-toggle" @click="toggleCobros(t.id)">
+                <span class="turno__gastos-toggle-texto">
+                  {{ cobrosAbiertos.has(t.id) ? 'Ocultar cobros' : `Ver cobros (${t.resumen.cobros.length})` }}
+                  <template v-if="t.resumen.cobros.some(c => c.posibleRepetido)"> · hay posibles repetidos</template>
+                </span>
+                <svg
+                  class="turno__gastos-chevron"
+                  :class="{ 'turno__gastos-chevron--abierto': cobrosAbiertos.has(t.id) }"
+                  viewBox="0 0 24 24" aria-hidden="true"
+                ><path d="M6 9l6 6 6-6" /></svg>
+              </button>
+              <ul v-if="cobrosAbiertos.has(t.id)" class="turno__gastos-lista">
+                <li
+                  v-for="(c, i) in t.resumen.cobros" :key="i"
+                  class="turno__gasto" :class="{ 'turno__gasto--repetido': c.posibleRepetido }"
+                >
+                  <span class="turno__gasto-concepto">
+                    {{ c.numero ? `#${String(c.numero).padStart(3, '0')} · ` : '' }}{{ c.cliente }}
+                    <span v-if="c.posibleRepetido" class="turno__repetido">¿Repetido?</span>
+                  </span>
+                  <span class="turno__gasto-hora">{{ c.hora }}</span>
+                  <span class="turno__cobro-monto">
+                    <template v-if="c.efectivo">Q{{ fmt(c.efectivo) }} ef.</template>
+                    <template v-if="c.efectivo && c.tarjeta"> · </template>
+                    <template v-if="c.tarjeta">Q{{ fmt(c.tarjeta) }} tarj.</template>
+                  </span>
+                </li>
+                <li v-for="(c, i) in t.resumen.canceladosConPago || []" :key="`x${i}`" class="turno__gasto turno__gasto--cancelado">
+                  <span class="turno__gasto-concepto">
+                    {{ c.numero ? `#${String(c.numero).padStart(3, '0')} · ` : '' }}{{ c.cliente }}
+                    <span class="turno__repetido">Cancelado, no cuenta</span>
+                  </span>
+                  <span class="turno__gasto-hora">{{ c.hora }}</span>
+                  <span class="turno__cobro-monto">Q{{ fmt((c.efectivo || 0) + (c.tarjeta || 0)) }}</span>
+                </li>
+              </ul>
+            </div>
+
             <!-- Detalle de gastos -->
             <div v-if="t.gastos?.length" class="turno__gastos">
               <button class="turno__gastos-toggle" @click="toggleGastos(t.id)">
@@ -295,6 +335,13 @@ function totalGastosDe(t) {
 
 function gastosOrdenados(t) {
   return [...(t.gastos || [])].sort((a, b) => (aFecha(a.fecha) || 0) - (aFecha(b.fecha) || 0))
+}
+
+const cobrosAbiertos = ref(new Set())
+function toggleCobros(id) {
+  const s = new Set(cobrosAbiertos.value)
+  s.has(id) ? s.delete(id) : s.add(id)
+  cobrosAbiertos.value = s
 }
 
 const gastosAbiertos = ref(new Set())
@@ -594,6 +641,10 @@ onUnmounted(detener)
   padding: 9px 0; border-bottom: 1px solid #f0e6da;
 }
 .turno__gasto:last-child { border-bottom: none; }
+.turno__gasto--repetido { background: #fdf6e8; }
+.turno__gasto--cancelado { opacity: 0.7; }
+.turno__repetido { margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #fbe9c6; color: #8a5a00; font-size: 11px; font-weight: 800; }
+.turno__cobro-monto { font-size: 13.5px; font-weight: 800; color: #2c1a0e; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .turno__gasto-concepto { font-size: 14px; font-weight: 700; color: #2c1a0e; }
 .turno__gasto-hora { font-size: 12.5px; font-weight: 500; color: #a3948a; }
 .turno__gasto-monto { font-size: 14px; font-weight: 800; color: #b3261e; font-variant-numeric: tabular-nums; }

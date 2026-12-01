@@ -221,6 +221,14 @@ export function sucursalUsaCocina(sucursal) {
 }
 const usaCocina = computed(() => sucursalUsaCocina(sucursalActual.value))
 
+// ¿Esta sucursal hace pedidos a domicilio? Apagado salvo que se active en
+// "Sucursales y usuarios". Si está activo, el POS muestra la pestaña y el
+// botón "Domicilio".
+export function sucursalUsaDomicilio(sucursal) {
+  return sucursal?.usaDomicilio === true
+}
+const usaDomicilio = computed(() => sucursalUsaDomicilio(sucursalActual.value))
+
 export function elegirSucursal(id) {
   sucursalElegida.value = id
   try { localStorage.setItem(claveDispositivo(), id) } catch { /* sin almacenamiento */ }
@@ -258,7 +266,7 @@ export function useNegocio() {
     estado, errorSesion, uid, email,
     negocioId, negocio, miembro, rol,
     esDueno, puedeGestionar, puedeVender,
-    sucursales, todasLasSucursales, sucursalId, sucursalActual, usaCocina,
+    sucursales, todasLasSucursales, sucursalId, sucursalActual, usaCocina, usaDomicilio,
     elegirSucursal,
     colNegocio, docNegocio, colSucursal, docSucursal
   }

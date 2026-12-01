@@ -49,7 +49,7 @@
             <span class="ticket__cliente">{{ pedido.cliente }}</span>
             <span v-if="tieneAlgoNuevo(pedido)" class="ticket__badge-nuevo">🆕 Se agregó algo</span>
           </div>
-          <span class="ticket__tipo">{{ pedido.tipoOrden === 'local' ? 'Comer acá' : 'Para llevar' }}</span>
+          <span class="ticket__tipo">{{ { local: 'Comer acá', domicilio: 'A domicilio' }[pedido.tipoOrden] || 'Para llevar' }}</span>
         </div>
 
         <span class="ticket__tiempo" :class="'ticket__tiempo--' + urgencia(pedido)">

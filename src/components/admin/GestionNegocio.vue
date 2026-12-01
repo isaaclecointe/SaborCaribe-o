@@ -113,16 +113,29 @@
                 <span class="gn-fila__nombre">{{ s.nombre }}</span>
                 <span class="gn-fila__detalle">{{ personasEn(s.id) }}</span>
               </div>
-              <!-- Sin pantalla de cocina: caja marca los pedidos listos directo -->
-              <div class="gn-cocina">
-                <span class="gn-cocina__texto">Pantalla de cocina</span>
-                <button
-                  type="button"
-                  class="gn-switch" :class="{ 'gn-switch--on': sucursalUsaCocina(s) }"
-                  role="switch" :aria-checked="sucursalUsaCocina(s)"
-                  :aria-label="`Pantalla de cocina en ${s.nombre}`"
-                  @click="alternarCocina(s)"
-                ><span class="gn-switch__bola"></span></button>
+              <div class="gn-opciones">
+                <!-- Sin pantalla de cocina: caja marca los pedidos listos directo -->
+                <div class="gn-cocina">
+                  <span class="gn-cocina__texto">Pantalla de cocina</span>
+                  <button
+                    type="button"
+                    class="gn-switch" :class="{ 'gn-switch--on': sucursalUsaCocina(s) }"
+                    role="switch" :aria-checked="sucursalUsaCocina(s)"
+                    :aria-label="`Pantalla de cocina en ${s.nombre}`"
+                    @click="alternarCocina(s)"
+                  ><span class="gn-switch__bola"></span></button>
+                </div>
+                <!-- Pedidos a domicilio: pestaña y botón en el POS -->
+                <div class="gn-cocina">
+                  <span class="gn-cocina__texto">A domicilio</span>
+                  <button
+                    type="button"
+                    class="gn-switch" :class="{ 'gn-switch--on': sucursalUsaDomicilio(s) }"
+                    role="switch" :aria-checked="sucursalUsaDomicilio(s)"
+                    :aria-label="`Pedidos a domicilio en ${s.nombre}`"
+                    @click="alternarDomicilio(s)"
+                  ><span class="gn-switch__bola"></span></button>
+                </div>
               </div>
               <button class="gn-mini" @click="editando = s.id; nombreEditado = s.nombre">Cambiar nombre</button>
             </template>
@@ -142,6 +155,9 @@
           <p class="gn-ayuda__texto">
             <strong class="gn-ayuda__fuerte">Pantalla de cocina:</strong> apágala en las sucursales que trabajan con
             una sola pantalla. Ahí los pedidos se marcan como listos desde caja, sin esperar a cocina.
+            <br />
+            <strong class="gn-ayuda__fuerte">A domicilio:</strong> agrega en el POS el botón "Domicilio" (pide teléfono
+            y dirección) y la pestaña "A domicilio". Esos pedidos también aparecen en Activos.
           </p>
         </section>
       </template>
@@ -154,7 +170,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { doc, onSnapshot, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore'
 import { db } from '../../firebase.js'
-import { useNegocio, ROLES, sucursalUsaCocina } from '../../composables/useNegocio.js'
+import { useNegocio, ROLES, sucursalUsaCocina, sucursalUsaDomicilio } from '../../composables/useNegocio.js'
 import {
   crearInvitacion, formatoCodigo, invitacionesPendientesQuery, slug
 } from '../../utils/configuracionNegocio.js'
@@ -275,6 +291,11 @@ function renombrar(s) {
 function alternarCocina(s) {
   updateDoc(docNegocio('sucursales', s.id), { usaCocina: !sucursalUsaCocina(s) })
     .catch(falla('No se pudo cambiar la pantalla de cocina'))
+}
+
+function alternarDomicilio(s) {
+  updateDoc(docNegocio('sucursales', s.id), { usaDomicilio: !sucursalUsaDomicilio(s) })
+    .catch(falla('No se pudo cambiar los pedidos a domicilio'))
 }
 
 function agregarSucursal() {
@@ -405,6 +426,7 @@ function agregarSucursal() {
 .gn-input:focus { border-color: #e8621a; }
 .gn-nueva { display: flex; gap: 8px; }
 
+.gn-opciones { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
 .gn-cocina { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .gn-cocina__texto { font-size: 12.5px; font-weight: 700; color: #8a7362; }
 .gn-switch {
